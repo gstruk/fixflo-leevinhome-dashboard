@@ -560,7 +560,7 @@ body.filter-closed-only [data-card-type="open"]{display:none}
 .dept-badge[data-dept="Facilities Team"]{background:rgba(33,150,243,0.13);color:#90caf9;border-color:rgba(33,150,243,0.45)}
 .dept-badge[data-dept="Commercial Team"]{background:rgba(0,188,212,0.13);color:#80deea;border-color:rgba(0,188,212,0.45)}
 .dept-badge[data-dept="Property Management"]{background:rgba(255,152,0,0.13);color:#ffcc80;border-color:rgba(255,152,0,0.45)}
-.dept-badge[data-dept="Purchasing (Finance)"]{background:rgba(244,67,54,0.13);color:#ef9a9a;border-color:rgba(244,67,54,0.45)}
+.dept-badge[data-dept="Procurement"]{background:rgba(244,67,54,0.13);color:#ef9a9a;border-color:rgba(244,67,54,0.45)}
 .dept-badge[data-dept="Others"]{background:rgba(158,158,158,0.1);color:#bdbdbd;border-color:rgba(158,158,158,0.35)}
 @media(max-width:768px){.dept-badge{padding:2px 7px;font-size:0.65rem}}</style>
 </head>
@@ -703,7 +703,7 @@ body.filter-closed-only [data-card-type="open"]{display:none}
         <label class="ms-opt"><input type="checkbox" value="Facilities Team"      onchange="applyFilters()"> Facilities Team</label>
         <label class="ms-opt"><input type="checkbox" value="Commercial Team"      onchange="applyFilters()"> Commercial Team</label>
         <label class="ms-opt"><input type="checkbox" value="Property Management"  onchange="applyFilters()"> Property Management</label>
-        <label class="ms-opt"><input type="checkbox" value="Purchasing (Finance)" onchange="applyFilters()"> Purchasing (Finance)</label>
+        <label class="ms-opt"><input type="checkbox" value="Procurement" onchange="applyFilters()"> Procurement</label>
         <label class="ms-opt"><input type="checkbox" value="Others"               onchange="applyFilters()"> Others</label>
       </div>
     </div>
@@ -933,7 +933,7 @@ body.filter-closed-only [data-card-type="open"]{display:none}
             <label class="ms-opt"><input type="checkbox" value="Facilities Team"      onchange="renderTable()"> Facilities Team</label>
             <label class="ms-opt"><input type="checkbox" value="Commercial Team"      onchange="renderTable()"> Commercial Team</label>
             <label class="ms-opt"><input type="checkbox" value="Property Management"  onchange="renderTable()"> Property Management</label>
-            <label class="ms-opt"><input type="checkbox" value="Purchasing (Finance)" onchange="renderTable()"> Purchasing (Finance)</label>
+            <label class="ms-opt"><input type="checkbox" value="Procurement" onchange="renderTable()"> Procurement</label>
             <label class="ms-opt"><input type="checkbox" value="Others"               onchange="renderTable()"> Others</label>
           </div>
         </div>
@@ -1223,9 +1223,9 @@ var TEAM_DEPT_MAP = {
     '4 - LL - Follow up  customer': 'Property Management',
     '4-LL- Follow Up Customer': 'Property Management',
     '4 - LL - Follow Up Customer': 'Property Management',
-    'Purchasing': 'Purchasing (Finance)',
-    'Waiting for Purchasing': 'Purchasing (Finance)',
-    'Waiting Delivery': 'Purchasing (Finance)'
+    'Purchasing': 'Procurement',
+    'Waiting for Purchasing': 'Procurement',
+    'Waiting Delivery': 'Procurement'
 };
 function getDeptForTeam(team) {
     if (!team || !team.trim()) return 'CX Team'; // blank = Unassigned → CX Team
@@ -1988,10 +1988,10 @@ var DWT_DEPT_COLORS = {
     'Facilities Team':     '#2196f3',
     'Commercial Team':     '#00bcd4',
     'Property Management': '#ff9800',
-    'Purchasing (Finance)':'#f44336',
+    'Procurement':'#f44336',
     'Others':              '#9e9e9e'
 };
-var DWT_DEPT_ORDER = ['CX Team','Facilities Team','Commercial Team','Property Management','Purchasing (Finance)','Others'];
+var DWT_DEPT_ORDER = ['CX Team','Facilities Team','Commercial Team','Property Management','Procurement','Others'];
 
 function updateTeamDwt(data) {
     var teamData = {};
@@ -2337,7 +2337,7 @@ function toggleRow(tr, id) {
             // Total Days by Department
             var DEPT_COLORS = {
                 'CX Team':'#9c27b0','Facilities Team':'#2196f3','Commercial Team':'#00bcd4',
-                'Property Management':'#ff9800','Purchasing (Finance)':'#f44336','Others':'#9e9e9e'
+                'Property Management':'#ff9800','Procurement':'#f44336','Others':'#9e9e9e'
             };
             var deptTotals = {};
             Object.keys(teamTotals).forEach(function(team){
