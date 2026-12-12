@@ -2392,12 +2392,21 @@ function updateRepeatOffenders(_ignored) {
         return true;
     });
 
-    // Group by (prop, appliance_type)
+    // Group by (normalised prop, appliance_type). Normalise prop (trim+lower) so that
+    // "ELLIS QUAY" and "Ellis Quay" collapse into the same group. Keep a frequency map
+    // of the raw variants so we can show the most common spelling to the user.
     var groups = {};
     pool.forEach(function(t) {
-        var key = t.prop + '||' + t.appliance_type;
-        if (!groups[key]) groups[key] = { prop: t.prop, appliance: t.appliance_type, tickets: [] };
+        var normProp = (t.prop || '').trim().toLowerCase();
+        var key = normProp + '||' + t.appliance_type;
+        if (!groups[key]) groups[key] = {
+            normProp: normProp,
+            appliance: t.appliance_type,
+            tickets: [],
+            nameFreq: {}
+        };
         groups[key].tickets.push(t);
+        groups[key].nameFreq[t.prop] = (groups[key].nameFreq[t.prop] || 0) + 1;
     });
 
     // Keep only groups with >=2 tickets, enrich with metrics
@@ -2413,6 +2422,10 @@ function updateRepeatOffenders(_ignored) {
         g.spanDays  = (g.first && g.latest) ? Math.max(0, Math.round((new Date(g.latest) - new Date(g.first)) / 86400000)) : 0;
         g.avgGap    = g.count > 1 ? Math.round(g.spanDays / (g.count - 1)) : 0;
         g.stillOpen = g.tickets.filter(function(t) { return t.isOpen || t.status !== 'Closed'; }).length;
+        // Pick the most frequent spelling as the display name
+        var names = Object.keys(g.nameFreq);
+        names.sort(function(a, b) { return g.nameFreq[b] - g.nameFreq[a]; });
+        g.prop = names[0];
         repeats.push(g);
     });
 
