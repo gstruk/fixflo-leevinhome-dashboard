@@ -1100,6 +1100,17 @@ body.filter-closed-only [data-card-type="open"]{display:none}
     </div>
   </div>
 
+  <div class="charts-row" style="grid-template-columns:1fr;margin-bottom:20px">
+    <div class="chart-card">
+      <div class="chart-title" style="justify-content:space-between">
+        <span style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:var(--green)"></span>SLA Trend &mdash; % Closed Within 14 Days (Last 16 Weeks)</span>
+        <span id="slaTrendAvg" style="font-size:0.72rem;color:var(--muted);font-weight:normal;letter-spacing:normal;text-transform:none">&mdash;</span>
+      </div>
+      <div style="font-size:0.72rem;color:var(--muted);margin-bottom:10px">Weekly SLA compliance rate &mdash; grouped by close date (ISO week). Weeks with zero closes are shown as gaps.</div>
+      <div class="chart-wrap" style="min-height:260px"><canvas id="cSlaTrend"></canvas></div>
+    </div>
+  </div>
+
   <div class="section-header">
     <span class="section-header-icon">👥</span>
     <span class="section-header-text">Team Performance</span>
@@ -1910,6 +1921,7 @@ function updateCharts() {
 
     updatePropertyHealth(filteredData);
     updateSla(filteredData);
+    updateSlaTrend(filteredData);
     updateTeamDwt(filteredData);
     updateChargeCustomer(filteredData);
 }
@@ -2125,6 +2137,141 @@ function updateSla(data) {
 
     updateCityApplianceChart();
     updateCityLineChart();
+}
+
+// -- SLA Trend: % closed within 14d by ISO week --
+function _isoWeekKey(dateStr) {
+    if (!dateStr) return null;
+    var d = new Date(dateStr);
+    if (isNaN(d)) return null;
+    d = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    var day = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() + 4 - day);
+    var year = d.getUTCFullYear();
+    var yearStart = new Date(Date.UTC(year, 0, 1));
+    var weekNo = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+    return year + '-W' + String(weekNo).padStart(2, '0');
+}
+
+function updateSlaTrend(_ignored) {
+    var WEEKS_SHOWN = 16;
+    var SLA_DAYS = 14;
+    var now = new Date();
+    // Build last WEEKS_SHOWN ISO weeks ending at the current week
+    var weekList = [];
+    for (var i = WEEKS_SHOWN - 1; i >= 0; i--) {
+        var d = new Date(now); d.setDate(now.getDate() - i*7);
+        weekList.push(_isoWeekKey(d.toISOString().slice(0,10)));
+    }
+    // This chart only makes sense for CLOSED tickets. To keep it responsive to
+    // dept/city/team/date filters but NOT get wiped out by the default
+    // "Open only" filter, we re-filter RAW honouring every filter except Open/Closed.
+    var f = getFilters();
+    var closed = RAW.filter(function(t){
+        if (t.status !== 'Closed' || !t.cd || t.days === null || t.days === undefined) return false;
+        if (f.dateFrom && t.rd && t.rd < f.dateFrom) return false;
+        if (f.dateTo   && t.rd && t.rd > f.dateTo)   return false;
+        if ((f.dateFrom || f.dateTo) && !t.rd) return false;
+        if (f.years.length      && f.years.indexOf(t.ry)                           === -1) return false;
+        if (f.months.length     && f.months.indexOf(t.rm)                          === -1) return false;
+        if (f.statuses.length   && f.statuses.indexOf(t.status)                    === -1) return false;
+        if (f.appliances.length && f.appliances.indexOf(t.appliance_type||'other') === -1) return false;
+        if (f.teams.length      && f.teams.indexOf(t.team||'')                     === -1) return false;
+        if (f.depts.length      && f.depts.indexOf(getDeptForTeam(t.team))         === -1) return false;
+        if (f.cities.length     && f.cities.indexOf(getCity(t.postcode))           === -1) return false;
+        return true;
+    });
+    var buckets = {};
+    weekList.forEach(function(w){ buckets[w] = {total: 0, met: 0}; });
+    closed.forEach(function(t) {
+        var k = _isoWeekKey(t.cd);
+        if (!k || !(k in buckets)) return;
+        buckets[k].total++;
+        if (t.days < SLA_DAYS) buckets[k].met++;
+    });
+    var pctData = weekList.map(function(w){
+        var b = buckets[w];
+        return b.total > 0 ? +(b.met / b.total * 100).toFixed(1) : null;
+    });
+    var volData = weekList.map(function(w){ return buckets[w].total; });
+    // Compact "W22" style labels; keep the year only on week 1
+    var shortLabels = weekList.map(function(w){
+        var parts = w.split('-W');
+        return (parts[1] === '01' ? parts[0].slice(2) + '-' : '') + 'W' + parts[1];
+    });
+    // Overall average over window
+    var totalClosed = 0, totalMet = 0;
+    weekList.forEach(function(w){ totalClosed += buckets[w].total; totalMet += buckets[w].met; });
+    var overallPct = totalClosed > 0 ? Math.round(totalMet / totalClosed * 100) : null;
+    var hdr = document.getElementById('slaTrendAvg');
+    if (hdr) {
+        hdr.textContent = overallPct === null
+            ? 'No closed tickets in this window'
+            : overallPct + '% avg · ' + totalClosed.toLocaleString() + ' closed in last ' + WEEKS_SHOWN + 'w';
+    }
+
+    destroyChart('cSlaTrend');
+    charts['cSlaTrend'] = new Chart(document.getElementById('cSlaTrend'), {
+        data: {
+            labels: shortLabels,
+            datasets: [
+                {
+                    type: 'bar',
+                    label: 'Closed tickets',
+                    data: volData,
+                    backgroundColor: 'rgba(124,106,247,0.22)',
+                    borderColor: 'rgba(124,106,247,0.55)',
+                    borderWidth: 1,
+                    yAxisID: 'yVol',
+                    order: 2
+                },
+                {
+                    type: 'line',
+                    label: '% within ' + SLA_DAYS + 'd',
+                    data: pctData,
+                    borderColor: '#3fb950',
+                    backgroundColor: 'rgba(63,185,80,0.18)',
+                    borderWidth: 2.5,
+                    fill: true,
+                    tension: 0.25,
+                    pointRadius: 3.5,
+                    pointHoverRadius: 5.5,
+                    pointBackgroundColor: '#3fb950',
+                    pointBorderColor: '#161b22',
+                    yAxisID: 'yPct',
+                    order: 1,
+                    spanGaps: false
+                }
+            ]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { position: 'top', labels:{color:'#e6edf3',font:{size:11}} },
+                tooltip: {
+                    callbacks: {
+                        title: function(items){
+                            var idx = items[0].dataIndex;
+                            return weekList[idx];
+                        },
+                        label: function(c){
+                            if (c.dataset.yAxisID === 'yPct') {
+                                return ' % within ' + SLA_DAYS + 'd: ' + (c.parsed.y == null ? 'n/a' : c.parsed.y + '%');
+                            }
+                            return ' Closed: ' + c.parsed.y;
+                        }
+                    }
+                },
+                datalabels: { display: false }
+            },
+            scales: {
+                x:    { grid:{display:false}, ticks:{color:'#8b949e',font:{size:10},maxRotation:0,autoSkip:true,autoSkipPadding:8} },
+                yPct: { position:'left',  min:0, max:100, grid:{color:'#30363d'}, ticks:{callback:function(v){return v+'%';},color:'#8b949e',font:{size:10}}, title:{display:true,text:'% within '+SLA_DAYS+'d',color:'#8b949e',font:{size:11}} },
+                yVol: { position:'right', min:0,         grid:{display:false},    ticks:{color:'#8b949e',font:{size:10},precision:0}, title:{display:true,text:'Closed tickets',color:'#8b949e',font:{size:11}} }
+            }
+        }
+    });
 }
 
 // -- Avg Days with Team — by Department --
