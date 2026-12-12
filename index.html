@@ -267,6 +267,12 @@ tr.detail-row td{padding:0 8px 10px;border-bottom:1px solid rgba(48,54,61,0.5)}
 .ph-table td{padding:7px 10px;border-bottom:1px solid rgba(48,54,61,0.4);vertical-align:middle}
 .ph-table tr:last-child td{border-bottom:none}
 .ph-table tr:hover td{background:var(--surface2)}
+.ph-table tr.repeat-row{cursor:pointer;transition:background 0.1s}
+.ph-table tr.repeat-row:hover td{background:rgba(124,106,247,0.1)}
+.repeat-count{display:inline-block;min-width:26px;padding:2px 7px;border-radius:12px;font-weight:700;font-size:0.78rem}
+.repeat-count.lv-2{background:rgba(227,179,65,0.15);color:#e3b341;border:1px solid rgba(227,179,65,0.4)}
+.repeat-count.lv-3{background:rgba(240,136,62,0.18);color:#f0883e;border:1px solid rgba(240,136,62,0.45)}
+.repeat-count.lv-4{background:rgba(248,81,73,0.22);color:#ff7b74;border:1px solid rgba(248,81,73,0.5)}
 .score-bar{display:inline-block;height:5px;border-radius:3px;vertical-align:middle;margin-left:6px;min-width:2px}
 /* Table density toggle */
 .density-btn{
@@ -1112,6 +1118,36 @@ body.filter-closed-only [data-card-type="open"]{display:none}
       </div>
       <div style="font-size:0.72rem;color:var(--muted);margin-bottom:10px">Weekly SLA compliance rate &mdash; grouped by close date (ISO week). Weeks with zero closes are shown as gaps.</div>
       <div class="chart-wrap" style="min-height:260px"><canvas id="cSlaTrend"></canvas></div>
+    </div>
+  </div>
+
+  <div class="section-header">
+    <span class="section-header-icon">🔁</span>
+    <span class="section-header-text">Recurring Issues</span>
+    <span id="repeatSummary" style="margin-left:auto;font-size:0.72rem;color:var(--muted);text-transform:none;letter-spacing:normal;font-weight:400">&mdash;</span>
+  </div>
+
+  <div class="charts-row" style="grid-template-columns:1fr;margin-bottom:20px">
+    <div class="chart-card" style="overflow-x:auto">
+      <div class="chart-title" style="justify-content:space-between">
+        <span style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:var(--red)"></span>Repeat Tickets by Property &amp; Appliance</span>
+        <span style="font-size:0.72rem;color:var(--muted);font-weight:normal;letter-spacing:normal;text-transform:none">Same property + same appliance, &ge;2 tickets &middot; click a row to filter below</span>
+      </div>
+      <div style="font-size:0.72rem;color:var(--muted);margin-bottom:10px">Highlights properties where the same appliance generated multiple tickets &mdash; a signal of recurring failures. Includes closed tickets (ignores the Open/Closed filter). <em>Excludes "Other" (undetected) and "Cleaning" (scheduled housekeeping).</em></div>
+      <table class="ph-table" id="repeatTable">
+        <thead><tr>
+          <th style="width:28px">#</th>
+          <th>Property</th>
+          <th style="width:130px">Appliance</th>
+          <th style="text-align:center;width:70px">Count</th>
+          <th style="text-align:center;width:80px">Still open</th>
+          <th style="text-align:center;width:110px">First</th>
+          <th style="text-align:center;width:110px">Latest</th>
+          <th style="text-align:center;width:90px">Span</th>
+          <th style="text-align:center;width:100px">Avg gap</th>
+        </tr></thead>
+        <tbody id="repeatBody"></tbody>
+      </table>
     </div>
   </div>
 
@@ -1963,6 +1999,7 @@ function updateCharts() {
     updatePropertyHealth(filteredData);
     updateSla(filteredData);
     updateSlaTrend(filteredData);
+    updateRepeatOffenders(filteredData);
     updateTeamDwt(filteredData);
     updateChargeCustomer(filteredData);
 }
@@ -2321,6 +2358,132 @@ function updateSlaTrend(_ignored) {
             }
         }
     });
+}
+
+// -- Recurring Issues: properties with repeat tickets for the same appliance --
+function updateRepeatOffenders(_ignored) {
+    var tbody = document.getElementById('repeatBody');
+    var summary = document.getElementById('repeatSummary');
+    if (!tbody) return;
+
+    var APPLIANCE_LABELS = {washing_machine:'Washing Machine', dryer:'Dryer', hot_water:'Hot Water', hob:'Hob', hoover:'Hoover', fridge:'Fridge', mattress:'Mattress', oven:'Oven', cleaning:'Cleaning', leak:'Leak', cold_water:'Cold Water', other:'Other'};
+
+    // We need full history (closed + open) to spot repeats, so re-filter RAW
+    // ignoring the Open/Closed filter. Honour every other filter and the cutoff.
+    var f = getFilters();
+    var minYear = _effectiveMinYear(f);
+    // Operational / non-fault categories: excluded so repeats reflect real appliance failures.
+    // "other" = undetected type, "cleaning" = scheduled housekeeping (recurs by design).
+    var SKIP_APPLIANCES = {other: 1, cleaning: 1};
+    var pool = RAW.filter(function(t) {
+        if (!t.prop || t.prop === 'Unknown') return false;
+        if (!t.appliance_type || SKIP_APPLIANCES[t.appliance_type]) return false;
+        if (t.ry < minYear) return false;
+        if (f.dateFrom && t.rd && t.rd < f.dateFrom) return false;
+        if (f.dateTo   && t.rd && t.rd > f.dateTo)   return false;
+        if ((f.dateFrom || f.dateTo) && !t.rd) return false;
+        if (f.years.length      && f.years.indexOf(t.ry)                           === -1) return false;
+        if (f.months.length     && f.months.indexOf(t.rm)                          === -1) return false;
+        if (f.statuses.length   && f.statuses.indexOf(t.status)                    === -1) return false;
+        if (f.appliances.length && f.appliances.indexOf(t.appliance_type||'other') === -1) return false;
+        if (f.teams.length      && f.teams.indexOf(t.team||'')                     === -1) return false;
+        if (f.depts.length      && f.depts.indexOf(getDeptForTeam(t.team))         === -1) return false;
+        if (f.cities.length     && f.cities.indexOf(getCity(t.postcode))           === -1) return false;
+        return true;
+    });
+
+    // Group by (prop, appliance_type)
+    var groups = {};
+    pool.forEach(function(t) {
+        var key = t.prop + '||' + t.appliance_type;
+        if (!groups[key]) groups[key] = { prop: t.prop, appliance: t.appliance_type, tickets: [] };
+        groups[key].tickets.push(t);
+    });
+
+    // Keep only groups with >=2 tickets, enrich with metrics
+    var repeats = [];
+    Object.keys(groups).forEach(function(k) {
+        var g = groups[k];
+        if (g.tickets.length < 2) return;
+        g.tickets.sort(function(a, b) { return (a.rd || '').localeCompare(b.rd || ''); });
+        var dates = g.tickets.map(function(t) { return t.rd; }).filter(Boolean);
+        g.count     = g.tickets.length;
+        g.first     = dates[0] || '';
+        g.latest    = dates[dates.length - 1] || '';
+        g.spanDays  = (g.first && g.latest) ? Math.max(0, Math.round((new Date(g.latest) - new Date(g.first)) / 86400000)) : 0;
+        g.avgGap    = g.count > 1 ? Math.round(g.spanDays / (g.count - 1)) : 0;
+        g.stillOpen = g.tickets.filter(function(t) { return t.isOpen || t.status !== 'Closed'; }).length;
+        repeats.push(g);
+    });
+
+    // Sort: count DESC, then latest DESC (most recent repeat first within same count)
+    repeats.sort(function(a, b) {
+        if (b.count !== a.count) return b.count - a.count;
+        return (b.latest || '').localeCompare(a.latest || '');
+    });
+
+    var TOP = 20;
+    var shown = repeats.slice(0, TOP);
+
+    // Header summary
+    if (summary) {
+        if (repeats.length === 0) {
+            summary.textContent = 'No repeat (property + appliance) combos in the selected scope';
+        } else {
+            var totalTickets = repeats.reduce(function(s, g) { return s + g.count; }, 0);
+            var threePlus   = repeats.filter(function(g) { return g.count >= 3; }).length;
+            summary.textContent = repeats.length + ' combo' + (repeats.length === 1 ? '' : 's')
+                + ' with repeats (' + totalTickets + ' tickets) · ' + threePlus + ' with 3+ hits';
+        }
+    }
+
+    // Render
+    if (!shown.length) {
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:18px">No repeat issues found with current filters.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = shown.map(function(g, i) {
+        var lvl = g.count >= 4 ? 'lv-4' : (g.count >= 3 ? 'lv-3' : 'lv-2');
+        var applianceLabel = APPLIANCE_LABELS[g.appliance] || g.appliance || '—';
+        var openCell = g.stillOpen > 0
+            ? '<span style="color:#f85149;font-weight:600">' + g.stillOpen + '</span>'
+            : '<span style="color:var(--muted)">0</span>';
+        var nm = g.prop.length > 42 ? g.prop.slice(0, 40) + '…' : g.prop;
+        // Escape for attribute (tickets could include quotes)
+        var propAttr = g.prop.replace(/"/g, '&quot;');
+        return '<tr class="repeat-row" data-prop="' + propAttr + '" data-appliance="' + g.appliance + '" title="Click to filter the table to this property + appliance">' +
+            '<td style="color:var(--muted);font-size:0.74rem">' + (i + 1) + '</td>' +
+            '<td title="' + propAttr + '">' + nm + '</td>' +
+            '<td>' + applianceLabel + '</td>' +
+            '<td style="text-align:center"><span class="repeat-count ' + lvl + '">' + g.count + '</span></td>' +
+            '<td style="text-align:center">' + openCell + '</td>' +
+            '<td style="text-align:center;color:var(--muted);font-size:0.78rem">' + g.first + '</td>' +
+            '<td style="text-align:center;font-size:0.78rem">' + g.latest + '</td>' +
+            '<td style="text-align:center;color:var(--muted)">' + g.spanDays + 'd</td>' +
+            '<td style="text-align:center;color:var(--muted)">' + (g.count > 1 ? g.avgGap + 'd' : '—') + '</td>' +
+            '</tr>';
+    }).join('');
+
+    // Wire row clicks to drill-down: filter the Ticket Details table to this combo
+    tbody.querySelectorAll('tr.repeat-row').forEach(function(tr) {
+        tr.addEventListener('click', function() {
+            _drillToRepeat(tr.getAttribute('data-prop'), tr.getAttribute('data-appliance'));
+        });
+    });
+}
+
+function _drillToRepeat(prop, appliance) {
+    // Push the property into the Ticket Details search box + ensure appliance is selected globally.
+    // This keeps all charts/stats intact while scoping the table below.
+    var search = document.getElementById('tableSearch');
+    if (search) { search.value = prop; }
+    // Select the appliance if not already — the main appliance filter is a multiselect
+    var cb = document.querySelector('#ms-appliance input[value="' + appliance + '"]');
+    if (cb && !cb.checked) { cb.checked = true; applyFilters(); }
+    else { renderTable(); }
+    var tableEl = document.querySelector('.table-card');
+    if (tableEl) tableEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // -- Avg Days with Team — by Department --
