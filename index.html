@@ -1032,6 +1032,10 @@ body.filter-closed-only [data-card-type="open"]{display:none}
   <div class="section-header">
     <span class="section-header-icon">📈</span>
     <span class="section-header-text">Volume &amp; Resolution Time</span>
+    <span id="cutoffNotice" style="margin-left:auto;font-size:0.72rem;color:var(--muted);text-transform:none;letter-spacing:normal;font-weight:400;display:none;align-items:center;gap:6px">
+      <span style="opacity:0.8">Showing <strong style="color:var(--text)">2026+</strong> only</span>
+      <button type="button" onclick="showAllYears()" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:2px 9px;border-radius:12px;font-size:0.68rem;cursor:pointer;font-family:inherit">Show all years</button>
+    </span>
   </div>
 
   <div class="charts-row r3">
@@ -1119,10 +1123,12 @@ body.filter-closed-only [data-card-type="open"]{display:none}
   <div class="charts-row r2" style="margin-bottom:20px">
     <div class="chart-card">
       <div class="chart-title"><span class="dot" style="background:var(--accent)"></span>Team Ticket Volume &mdash; Open vs Closed</div>
+      <div id="teamVolHidden" style="font-size:0.7rem;color:var(--muted);margin-bottom:8px"></div>
       <div class="chart-wrap" style="min-height:260px"><canvas id="cTeamVol"></canvas></div>
     </div>
     <div class="chart-card">
       <div class="chart-title"><span class="dot" style="background:var(--orange)"></span>Team Avg Resolution Time (days)</div>
+      <div id="teamResHidden" style="font-size:0.7rem;color:var(--muted);margin-bottom:8px"></div>
       <div class="chart-wrap" style="min-height:260px"><canvas id="cTeamRes"></canvas></div>
     </div>
   </div>
@@ -1130,12 +1136,14 @@ body.filter-closed-only [data-card-type="open"]{display:none}
   <div class="charts-row r2" style="margin-bottom:20px">
     <div class="chart-card">
       <div class="chart-title"><span class="dot" style="background:var(--green)"></span>SLA Breakdown per Team <span style="font-weight:400;color:var(--muted);font-size:0.72rem;text-transform:none;letter-spacing:0">&nbsp;&#8212; same day &middot; &lt;14d &middot; &#x2265;14d</span></div>
-      <div style="font-size:0.72rem;color:var(--muted);margin-bottom:10px">% share per resolution band &mdash; sorted best to worst (stacked to 100%)</div>
+      <div style="font-size:0.72rem;color:var(--muted);margin-bottom:4px">% share per resolution band &mdash; sorted best to worst (stacked to 100%)</div>
+      <div id="teamSlaHidden" style="font-size:0.7rem;color:var(--muted);margin-bottom:8px"></div>
       <div class="chart-wrap" style="min-height:300px"><canvas id="cTeamSla"></canvas></div>
     </div>
     <div class="chart-card">
       <div class="chart-title"><span class="dot" style="background:var(--blue)"></span>SLA Count per Team</div>
-      <div style="font-size:0.72rem;color:var(--muted);margin-bottom:10px">Ticket count: same day &middot; &lt;14d &middot; &#x2265;14d (closed with resolution time)</div>
+      <div style="font-size:0.72rem;color:var(--muted);margin-bottom:4px">Ticket count: same day &middot; &lt;14d &middot; &#x2265;14d (closed with resolution time)</div>
+      <div id="teamSlaStackHidden" style="font-size:0.7rem;color:var(--muted);margin-bottom:8px"></div>
       <div class="chart-wrap" style="min-height:300px"><canvas id="cTeamSlaStack"></canvas></div>
     </div>
   </div>
@@ -1503,6 +1511,7 @@ function applyFilters() {
     tableData = filteredData.slice();
     renderTable();
     _filtersToHash();
+    _updateCutoffNotice();
 }
 
 function jumpToOverdue() {
@@ -1774,8 +1783,39 @@ function updateStats() {
 // -- Chart helpers --
 function destroyChart(id) { if (charts[id]) { charts[id].destroy(); delete charts[id]; } }
 
+// Dashboard default cutoff: time-series charts hide anything before this year
+// unless the user explicitly filters a year before it. See _effectiveMinYear.
+var MIN_DISPLAY_YEAR = 2026;
+
+function _effectiveMinYear(f) {
+    // If the user has explicitly selected any years, respect their choice (min of selection).
+    // Otherwise, apply the default cutoff.
+    if (f && f.years && f.years.length) return Math.min.apply(null, f.years);
+    return MIN_DISPLAY_YEAR;
+}
+
+function _cutoffActive() {
+    var f = getFilters();
+    return _effectiveMinYear(f) === MIN_DISPLAY_YEAR;
+}
+
+function showAllYears() {
+    // Select every year checkbox (user override of the cutoff).
+    var el = document.getElementById('ms-year');
+    if (!el) return;
+    el.querySelectorAll('input').forEach(function(c){ c.checked = true; });
+    applyFilters();
+}
+
+function _updateCutoffNotice() {
+    var notice = document.getElementById('cutoffNotice');
+    if (!notice) return;
+    notice.style.display = _cutoffActive() ? 'inline-flex' : 'none';
+}
+
 function monthlyBuckets(data) {
     var f = getFilters();
+    var minYear = _effectiveMinYear(f);
     var year = f.year; var month = f.month;
     if (year && !month) {
         var labels = MONTHS.map(function(m,i){ return m + ' ' + year; });
@@ -1793,6 +1833,7 @@ function monthlyBuckets(data) {
     } else if (!year) {
         var map = {};
         data.forEach(function(t) {
+            if (t.ry < minYear) return; // honour the display cutoff
             var k = t.ry + '-' + (t.rm < 10 ? '0' : '') + t.rm;
             if (!map[k]) map[k] = {count:0,days:0,dayCnt:0,open:0,closed:0};
             map[k].count++;
@@ -2014,8 +2055,16 @@ function updateSla(data) {
             else if (t.days < 14) teamMap[name].withinSla++;
         }
     });
-    var teamNames = Object.keys(teamMap).sort(function(a,b){
+    var TOP_TEAMS = 20;
+    var _allTeamNames = Object.keys(teamMap).sort(function(a,b){
         return (teamMap[b].open + teamMap[b].closed) - (teamMap[a].open + teamMap[a].closed);
+    });
+    var teamNames = _allTeamNames.slice(0, TOP_TEAMS);
+    // Expose how many teams are hidden so the UI can surface it
+    var _teamsHidden = Math.max(0, _allTeamNames.length - teamNames.length);
+    ['teamVolHidden','teamResHidden','teamSlaHidden','teamSlaStackHidden'].forEach(function(id){
+        var el = document.getElementById(id);
+        if (el) el.textContent = _teamsHidden ? ('Top ' + teamNames.length + ' of ' + _allTeamNames.length + ' teams by volume') : '';
     });
     var tOpen   = teamNames.map(function(n){ return teamMap[n].open; });
     var tClosed = teamNames.map(function(n){ return teamMap[n].closed; });
@@ -3027,11 +3076,8 @@ function _showDashboard(user) {
     // If URL hash carries a saved filter view, apply it; otherwise seed defaults.
     var hashApplied = _applyHashToFilters();
     if (!hashApplied) {
-        // Default selections: Year 2025 + 2026 + Open (global), Open (table)
-        var yr25 = document.querySelector('#ms-year input[value="2025"]');
-        if (yr25 && !yr25.checked) { yr25.checked = true; msUpdateLabel('ms-year', 'All Years'); }
-        var yr26 = document.querySelector('#ms-year input[value="2026"]');
-        if (yr26 && !yr26.checked) { yr26.checked = true; msUpdateLabel('ms-year', 'All Years'); }
+        // Default: leave year unchecked so the 2026+ cutoff drives the view.
+        // User can select any year explicitly to override the cutoff.
     }
     var tblOpen = document.querySelector('#ms-tbl-open input[value="open"]');
     if (tblOpen && !tblOpen.checked) { tblOpen.checked = true; msUpdateLabel('ms-tbl-open', 'All'); }
@@ -3101,9 +3147,11 @@ function cityAvgDaysByAppliance(data) {
 
 function cityAvgDaysByMonth(data, applianceFilter) {
     // Returns { dublin: {yrmo: avg}, cork: {...}, limerick: {...} }
+    var minYear = _effectiveMinYear(getFilters());
     var bucket = { dublin:{}, cork:{}, limerick:{} };
     data.forEach(function(t) {
         if (t.isOpen || t.days === null || t.days === undefined) return;
+        if (t.ry < minYear) return; // honour the display cutoff
         if (applianceFilter && applianceFilter !== 'all' && t.appliance_type !== applianceFilter) return;
         var city = getCity(t.postcode);
         if (!city) return;
