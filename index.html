@@ -557,6 +557,7 @@ body.filter-closed-only [data-card-type="open"]{display:none}
 .tbl-compact #ticketTable .col-dept{padding:5px 6px!important}
 .dept-badge{display:inline-block;padding:3px 9px;border-radius:4px;font-size:0.71rem;font-weight:500;white-space:nowrap;border:1px solid #444;letter-spacing:0.02em}
 .dept-badge[data-dept="CX Team"]{background:rgba(156,39,176,0.13);color:#ce93d8;border-color:rgba(156,39,176,0.45)}
+.dept-badge[data-dept="CX Team - Landlord Limerick"]{background:rgba(233,30,99,0.13);color:#f48fb1;border-color:rgba(233,30,99,0.45)}
 .dept-badge[data-dept="Facilities Team"]{background:rgba(33,150,243,0.13);color:#90caf9;border-color:rgba(33,150,243,0.45)}
 .dept-badge[data-dept="Commercial Team"]{background:rgba(0,188,212,0.13);color:#80deea;border-color:rgba(0,188,212,0.45)}
 .dept-badge[data-dept="Property Management"]{background:rgba(255,152,0,0.13);color:#ffcc80;border-color:rgba(255,152,0,0.45)}
@@ -700,6 +701,7 @@ body.filter-closed-only [data-card-type="open"]{display:none}
       <button type="button" class="ms-btn" onclick="msToggle('ms-dept')"><span class="ms-label">All Departments</span><span class="ms-arrow">&#9660;</span></button>
       <div class="ms-drop">
         <label class="ms-opt"><input type="checkbox" value="CX Team"              onchange="applyFilters()"> CX Team</label>
+        <label class="ms-opt"><input type="checkbox" value="CX Team - Landlord Limerick" onchange="applyFilters()"> CX Team - Landlord Limerick</label>
         <label class="ms-opt"><input type="checkbox" value="Facilities Team"      onchange="applyFilters()"> Facilities Team</label>
         <label class="ms-opt"><input type="checkbox" value="Commercial Team"      onchange="applyFilters()"> Commercial Team</label>
         <label class="ms-opt"><input type="checkbox" value="Property Management"  onchange="applyFilters()"> Property Management</label>
@@ -930,6 +932,7 @@ body.filter-closed-only [data-card-type="open"]{display:none}
           <button type="button" class="ms-btn" onclick="msToggle('ms-tbl-dept')"><span class="ms-label">All Departments</span><span class="ms-arrow">&#9660;</span></button>
           <div class="ms-drop">
             <label class="ms-opt"><input type="checkbox" value="CX Team"              onchange="renderTable()"> CX Team</label>
+            <label class="ms-opt"><input type="checkbox" value="CX Team - Landlord Limerick" onchange="renderTable()"> CX Team - Landlord Limerick</label>
             <label class="ms-opt"><input type="checkbox" value="Facilities Team"      onchange="renderTable()"> Facilities Team</label>
             <label class="ms-opt"><input type="checkbox" value="Commercial Team"      onchange="renderTable()"> Commercial Team</label>
             <label class="ms-opt"><input type="checkbox" value="Property Management"  onchange="renderTable()"> Property Management</label>
@@ -1185,7 +1188,7 @@ var TEAM_DEPT_MAP = {
     'CX Limerick - Technician': 'CX Team',
     'CX Limerick - Dashboard': 'CX Team',
     'CX Limerick - Waiting Customer FU': 'CX Team',
-    'CX Limerick - Landlord': 'CX Team',
+    'CX Limerick - Landlord': 'CX Team - Landlord Limerick',
     'Maintenance - Dublin': 'Facilities Team',
     'Maintenance - Cork': 'Facilities Team',
     'Maintenance - Limerick': 'Facilities Team',
@@ -1985,14 +1988,15 @@ function updateSla(data) {
 
 // -- Avg Days with Team — by Department --
 var DWT_DEPT_COLORS = {
-    'CX Team':             '#9c27b0',
-    'Facilities Team':     '#2196f3',
-    'Commercial Team':     '#00bcd4',
-    'Property Management': '#ff9800',
-    'Procurement':'#f44336',
-    'Others':              '#9e9e9e'
+    'CX Team':                    '#9c27b0',
+    'CX Team - Landlord Limerick':'#e91e63',
+    'Facilities Team':            '#2196f3',
+    'Commercial Team':            '#00bcd4',
+    'Property Management':        '#ff9800',
+    'Procurement':                '#f44336',
+    'Others':                     '#9e9e9e'
 };
-var DWT_DEPT_ORDER = ['CX Team','Facilities Team','Commercial Team','Property Management','Procurement','Others'];
+var DWT_DEPT_ORDER = ['CX Team','CX Team - Landlord Limerick','Facilities Team','Commercial Team','Property Management','Procurement','Others'];
 
 function updateTeamDwt(data) {
     var teamData = {};
@@ -2337,7 +2341,7 @@ function toggleRow(tr, id) {
             });
             // Total Days by Department
             var DEPT_COLORS = {
-                'CX Team':'#9c27b0','Facilities Team':'#2196f3','Commercial Team':'#00bcd4',
+                'CX Team':'#9c27b0','CX Team - Landlord Limerick':'#e91e63','Facilities Team':'#2196f3','Commercial Team':'#00bcd4',
                 'Property Management':'#ff9800','Procurement':'#f44336','Others':'#9e9e9e'
             };
             var deptTotals = {};
