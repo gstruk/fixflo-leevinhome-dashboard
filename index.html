@@ -90,6 +90,20 @@ header p{color:var(--muted);font-size:0.75rem;margin-top:0}
   color:var(--text);padding:6px 14px;border-radius:7px;cursor:pointer;font-size:0.82rem
 }
 .reset-btn:hover{background:var(--border)}
+.date-input{
+  background:var(--surface2);border:1px solid var(--border);color:var(--text);
+  padding:5px 8px;border-radius:7px;font-size:0.82rem;font-family:inherit;
+  color-scheme:dark;outline:none;cursor:pointer;min-width:130px
+}
+.date-input:focus,.date-input:hover{border-color:var(--accent)}
+.date-input::-webkit-calendar-picker-indicator{filter:invert(0.75);cursor:pointer;opacity:0.7}
+.date-input::-webkit-calendar-picker-indicator:hover{opacity:1}
+.export-btn{
+  background:var(--surface2);border:1px solid var(--border);color:var(--text);
+  padding:5px 12px;border-radius:7px;cursor:pointer;font-size:0.78rem;
+  display:inline-flex;align-items:center;gap:5px
+}
+.export-btn:hover{background:var(--border);border-color:var(--accent)}
 main{padding:24px 28px;width:100%;box-sizing:border-box}
 .stats-grid{
   display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
@@ -720,6 +734,13 @@ body.filter-closed-only [data-card-type="open"]{display:none}
       </div>
     </div>
   </label>
+  <label>&#x1F4C5; Date range
+    <div style="display:flex;align-items:center;gap:4px">
+      <input type="date" id="dateFrom" class="date-input" onchange="applyFilters()" title="From (reported date)">
+      <span style="color:var(--muted);font-size:0.78rem">—</span>
+      <input type="date" id="dateTo"   class="date-input" onchange="applyFilters()" title="To (reported date)">
+    </div>
+  </label>
   <div class="quick-range-btns">
     <button class="quick-range-btn" onclick="setQuickRange(30,this)">Last 30 days</button>
     <button class="quick-range-btn" onclick="setQuickRange(90,this)">Last 90 days</button>
@@ -867,6 +888,7 @@ body.filter-closed-only [data-card-type="open"]{display:none}
           <button class="density-btn" id="density-compact" onclick="setDensity('compact')" title="Compact view">&#9644; Compact</button>
         </div>
         <input class="search-box" type="text" id="tableSearch" placeholder="Search ID, property, issue..." oninput="renderTable()">
+        <button class="export-btn" id="exportCsvBtn" onclick="exportFilteredCsv()" title="Export current table view as CSV">&#x1F4E5; Export CSV</button>
       </div>
     </div>
     <div class="tbl-filters">
@@ -1377,6 +1399,8 @@ function msUpdateLabel(id, allLabel, namesMap) {
 }
 // -- Filters --
 function getFilters() {
+    var dfEl = document.getElementById('dateFrom');
+    var dtEl = document.getElementById('dateTo');
     return {
         years:      msGetVals('ms-year').map(Number),
         months:     msGetVals('ms-month').map(Number),
@@ -1385,7 +1409,9 @@ function getFilters() {
         appliances: msGetVals('ms-appliance'),
         teams:      msGetVals('ms-team'),
         depts:      msGetVals('ms-dept'),
-        cities:     msGetVals('ms-city')
+        cities:     msGetVals('ms-city'),
+        dateFrom:   dfEl && dfEl.value || '',
+        dateTo:     dtEl && dtEl.value || ''
     };
 }
 
@@ -1404,6 +1430,9 @@ function applyFilters() {
                 if (rdDate < cutoff) return false;
             }
         }
+        if (f.dateFrom && t.rd && t.rd < f.dateFrom) return false;
+        if (f.dateTo   && t.rd && t.rd > f.dateTo)   return false;
+        if ((f.dateFrom || f.dateTo) && !t.rd) return false;
         if (f.years.length  && f.years.indexOf(t.ry)   === -1) return false;
         if (f.months.length && f.months.indexOf(t.rm)  === -1) return false;
         if (f.openFilter.length) {
@@ -1447,6 +1476,7 @@ function applyFilters() {
     if (quickRange === 30)      parts.push('Last 30 days');
     else if (quickRange === 90) parts.push('Last 90 days');
     else if (quickRange === 'year') parts.push('This year');
+    if (f.dateFrom || f.dateTo) parts.push((f.dateFrom || '…') + ' → ' + (f.dateTo || '…'));
     if (f.years.length)      parts = parts.concat(f.years.map(String));
     if (f.months.length)     parts = parts.concat(f.months.map(function(m){ return MONTH_SHORT[m]; }));
     if (f.openFilter.length) parts = parts.concat(f.openFilter.map(function(v){ return v === 'open' ? 'Open' : 'Closed'; }));
@@ -1461,6 +1491,7 @@ function applyFilters() {
     currentPage = 1;
     tableData = filteredData.slice();
     renderTable();
+    _filtersToHash();
 }
 
 function jumpToOverdue() {
@@ -1493,6 +1524,58 @@ function setDensity(mode) {
     document.getElementById('density-compact').classList.toggle('active', mode === 'compact');
 }
 
+function _csvEscape(v) {
+    if (v === null || v === undefined) return '';
+    var s = String(v);
+    if (/[",\r\n;]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+    return s;
+}
+
+function exportFilteredCsv() {
+    // Export the CURRENT visible table dataset (same filtering/search as the table on screen).
+    var rows = Array.isArray(tableData) && tableData.length ? tableData : (filteredData || []);
+    if (!rows.length) { alert('No rows to export with the current filters.'); return; }
+    var APPLIANCE_LABELS = {washing_machine:'Washing Machine', dryer:'Dryer', hot_water:'Hot Water', hob:'Hob', hoover:'Hoover', fridge:'Fridge', mattress:'Mattress', oven:'Oven', cleaning:'Cleaning', leak:'Leak', cold_water:'Cold Water', other:'Other'};
+    var today = new Date();
+    function daysOpen(r) {
+        if (!r.rd) return '';
+        var d = new Date(r.rd); if (isNaN(d)) return '';
+        return Math.max(0, Math.floor((today - d) / 86400000));
+    }
+    var headers = ['ID','Reported','Days Open','Status','Open','Priority','Appliance','Team','Department','City','Postcode','Property','Title'];
+    var out = [headers.join(',')];
+    rows.forEach(function(r) {
+        var dept = (typeof getDeptForTeam === 'function') ? getDeptForTeam(r.team) : '';
+        var city = (typeof getCity === 'function')        ? getCity(r.postcode)    : '';
+        out.push([
+            _csvEscape(r.id),
+            _csvEscape(r.rd),
+            _csvEscape(daysOpen(r)),
+            _csvEscape(r.status),
+            _csvEscape(r.isOpen ? 'Open' : 'Closed'),
+            _csvEscape(r.priority || ''),
+            _csvEscape(APPLIANCE_LABELS[r.appliance_type] || r.appliance_type || ''),
+            _csvEscape(r.team || ''),
+            _csvEscape(dept),
+            _csvEscape(city),
+            _csvEscape(r.postcode || ''),
+            _csvEscape(r.prop || ''),
+            _csvEscape(r.title || '')
+        ].join(','));
+    });
+    // Prepend BOM so Excel detects UTF-8 correctly
+    var blob = new Blob(['﻿' + out.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    var url  = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    var stamp = today.toISOString().slice(0,10);
+    a.href = url;
+    a.download = 'fixflo-tickets-' + stamp + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+}
+
 function resetFilters() {
     quickRange = null;
     document.querySelectorAll('.quick-range-btn').forEach(function(b){ b.classList.remove('qr-active'); });
@@ -1500,7 +1583,65 @@ function resetFilters() {
         var el = document.getElementById(id);
         if (el) el.querySelectorAll('input').forEach(function(c){ c.checked = false; });
     });
+    var df = document.getElementById('dateFrom'); if (df) df.value = '';
+    var dt = document.getElementById('dateTo');   if (dt) dt.value = '';
     applyFilters();
+}
+
+/* === URL state (hash) — share/bookmark filter view ============================
+ * Writes current filters to location.hash after each applyFilters().
+ * On page load, reads location.hash and applies it before the first applyFilters().
+ * If hash is empty, falls back to the default selections set in boot code.
+ * ============================================================================ */
+var _URL_STATE_READY = false;
+var _URL_STATE_FIELDS = ['ms-year','ms-month','ms-open','ms-status','ms-appliance','ms-team','ms-dept','ms-city'];
+
+function _filtersToHash() {
+    if (!_URL_STATE_READY) return;
+    var parts = [];
+    _URL_STATE_FIELDS.forEach(function(id){
+        var vals = msGetVals(id);
+        if (vals && vals.length) parts.push(id.replace('ms-','') + '=' + vals.map(encodeURIComponent).join(','));
+    });
+    var df = document.getElementById('dateFrom'); if (df && df.value) parts.push('from=' + df.value);
+    var dt = document.getElementById('dateTo');   if (dt && dt.value) parts.push('to='   + dt.value);
+    if (quickRange !== null && quickRange !== undefined) parts.push('qr=' + encodeURIComponent(String(quickRange)));
+    var hash = parts.length ? '#' + parts.join('&') : '';
+    try {
+        var target = location.pathname + location.search + hash;
+        history.replaceState(null, '', target);
+    } catch(e) { /* ignore browsers with no history API */ }
+}
+
+function _applyHashToFilters() {
+    var raw = (location.hash || '').replace(/^#/, '');
+    if (!raw) return false;
+    var params = {};
+    raw.split('&').forEach(function(kv){
+        if (!kv) return;
+        var i = kv.indexOf('=');
+        if (i < 0) return;
+        params[kv.slice(0,i)] = decodeURIComponent(kv.slice(i+1));
+    });
+    // Clear and apply ms-* fields
+    _URL_STATE_FIELDS.forEach(function(id){
+        var el = document.getElementById(id);
+        if (!el) return;
+        var want = (params[id.replace('ms-','')] || '').split(',').filter(Boolean);
+        el.querySelectorAll('input').forEach(function(c){
+            c.checked = want.indexOf(c.value) !== -1;
+        });
+    });
+    var df = document.getElementById('dateFrom'); if (df) df.value = params['from'] || '';
+    var dt = document.getElementById('dateTo');   if (dt) dt.value = params['to']   || '';
+    if (params['qr'] !== undefined) {
+        var q = params['qr'];
+        quickRange = (q === 'year') ? 'year' : (isNaN(Number(q)) ? null : Number(q));
+        document.querySelectorAll('.quick-range-btn').forEach(function(b){
+            b.classList.toggle('qr-active', String(quickRange) === b.textContent.replace(/\D/g,'') || (quickRange==='year' && /year/i.test(b.textContent)));
+        });
+    }
+    return true;
 }
 
 function setQuickRange(val, btn) {
@@ -2709,7 +2850,7 @@ function _detectApplianceType(title) {
     if (t.indexOf('dryer') !== -1)           return 'dryer';
     if (t.indexOf('hob') !== -1)             return 'hob';
     if (t.indexOf('hoover') !== -1 || t.indexOf('vacuum cleaner') !== -1) return 'hoover';
-    if (t.indexOf('fridge') !== -1 || t.indexOf('refrigerator') !== -1)   return 'fridge';
+    if (t.indexOf('fridge') !== -1 || t.indexOf('fridge freezer') !== -1 || t.indexOf('refrigerator') !== -1) return 'fridge';
     if (t.indexOf('mattress') !== -1)        return 'mattress';
     if (t.indexOf('oven') !== -1 || t.indexOf('cooker') !== -1)           return 'oven';
     if (t.indexOf('cleaning') !== -1)    return 'cleaning';
@@ -2736,14 +2877,19 @@ function _showDashboard(user) {
     _backfillApplianceType();
     populateStatusDropdowns();
 
-    // Default selections: Year 2025 + 2026 + Open (global), Open (table)
-    var yr25 = document.querySelector('#ms-year input[value="2025"]');
-    if (yr25 && !yr25.checked) { yr25.checked = true; msUpdateLabel('ms-year', 'All Years'); }
-    var yr26 = document.querySelector('#ms-year input[value="2026"]');
-    if (yr26 && !yr26.checked) { yr26.checked = true; msUpdateLabel('ms-year', 'All Years'); }
+    // If URL hash carries a saved filter view, apply it; otherwise seed defaults.
+    var hashApplied = _applyHashToFilters();
+    if (!hashApplied) {
+        // Default selections: Year 2025 + 2026 + Open (global), Open (table)
+        var yr25 = document.querySelector('#ms-year input[value="2025"]');
+        if (yr25 && !yr25.checked) { yr25.checked = true; msUpdateLabel('ms-year', 'All Years'); }
+        var yr26 = document.querySelector('#ms-year input[value="2026"]');
+        if (yr26 && !yr26.checked) { yr26.checked = true; msUpdateLabel('ms-year', 'All Years'); }
+    }
     var tblOpen = document.querySelector('#ms-tbl-open input[value="open"]');
     if (tblOpen && !tblOpen.checked) { tblOpen.checked = true; msUpdateLabel('ms-tbl-open', 'All'); }
 
+    _URL_STATE_READY = true;
     applyFilters();
     var rcEl = document.getElementById('header-record-count');
     if (rcEl && typeof RAW !== 'undefined') rcEl.textContent = RAW.length.toLocaleString() + ' total records';
