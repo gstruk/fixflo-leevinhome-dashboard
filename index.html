@@ -123,6 +123,7 @@ main{padding:24px 28px;width:100%;box-sizing:border-box}
 .ic-blue{background:rgba(88,166,255,0.15)}.ic-red{background:rgba(248,81,73,0.15)}
 .ic-yellow{background:rgba(227,179,65,0.15)}.ic-purple{background:rgba(124,106,247,0.15)}
 .stat-val{font-size:1.8rem;font-weight:700;line-height:1}
+.ih-inline{font-size:0.75rem;font-weight:500;color:#e3b341;letter-spacing:0;white-space:nowrap;margin-left:4px;vertical-align:middle}
 .stat-label{color:var(--muted);font-size:0.75rem;margin-top:4px;text-transform:uppercase;letter-spacing:0.05em}
 .stat-sub{color:var(--muted);font-size:0.72rem;margin-top:5px}
 .charts-row{display:grid;gap:16px;margin-bottom:20px}
@@ -763,8 +764,8 @@ body.filter-closed-only [data-card-type="open"]{display:none}
 
 <main>
   <div class="stats-grid">
-    <div class="stat-card sc-orange" data-card-type="neutral"><div class="stat-icon ic-orange">&#x1F3AB;</div><div><div class="stat-val" id="s-total">-</div><div class="stat-label">Total Tickets</div><div class="stat-sub" id="s-total-sub"></div></div></div>
-    <div class="stat-card sc-red" data-card-type="open"><div class="stat-icon ic-red">&#x1F513;</div><div><div class="stat-val" id="s-open">-</div><div class="stat-label">Open / Reported</div><div class="stat-sub" id="s-open-sub"></div></div></div>
+    <div class="stat-card sc-orange" data-card-type="neutral"><div class="stat-icon ic-orange">&#x1F3AB;</div><div><div class="stat-val"><span id="s-total">-</span><span class="ih-inline" id="s-total-ih"></span></div><div class="stat-label">Total Tickets</div><div class="stat-sub" id="s-total-sub"></div></div></div>
+    <div class="stat-card sc-red" data-card-type="open"><div class="stat-icon ic-red">&#x1F513;</div><div><div class="stat-val"><span id="s-open">-</span><span class="ih-inline" id="s-open-ih"></span></div><div class="stat-label">Open / Reported</div><div class="stat-sub" id="s-open-sub"></div></div></div>
     <div class="stat-card sc-green" data-card-type="closed"><div class="stat-icon ic-green">&#x2705;</div><div><div class="stat-val" id="s-closed">-</div><div class="stat-label">Closed</div><div class="stat-sub" id="s-closed-sub"></div></div></div>
     <div class="stat-card sc-blue" data-card-type="closed"><div class="stat-icon ic-blue">&#x23F1;</div><div><div class="stat-val" id="s-avg">-</div><div class="stat-label">Avg. Resolution</div><div class="stat-sub">days to close</div></div></div>
     <div class="stat-card sc-yellow" data-card-type="closed"><div class="stat-icon ic-yellow">&#x26A1;</div><div><div class="stat-val" id="s-fast">-</div><div class="stat-label">Resolved &lt; 7 days</div><div class="stat-sub" id="s-fast-sub"></div></div></div>
@@ -1753,6 +1754,11 @@ function resetTableFilters() {
 }
 
 // -- Stats --
+function _isInventoryHive(t) {
+    var s = ((t.title || '') + ' ' + (t.fault_detail || '')).toLowerCase();
+    return s.indexOf('inventory hive') !== -1;
+}
+
 function updateStats() {
     var total    = filteredData.length;
     var openT    = filteredData.filter(function(t) { return t.isOpen || t.status === 'Reported'; }).length;
@@ -1762,9 +1768,18 @@ function updateStats() {
     var fast     = withDays.filter(function(t) { return t.days < 7; }).length;
     var sorted2  = withDays.slice().sort(function(a,b){ return a.days - b.days; });
     var median   = sorted2.length ? sorted2[Math.floor(sorted2.length / 2)].days.toFixed(1) : '-';
+    var ihTotal  = filteredData.filter(_isInventoryHive).length;
+    var ihOpen   = filteredData.filter(function(t){ return (t.isOpen || t.status === 'Reported') && _isInventoryHive(t); }).length;
 
     animateVal('s-total',  total.toLocaleString());
     animateVal('s-open',   String(openT));
+    // Inline "(xxx Inventory Hive)" in its own span — so animateVal doesn't overwrite it.
+    var tih = document.getElementById('s-total-ih');
+    var oih = document.getElementById('s-open-ih');
+    if (tih) tih.textContent = ihTotal ? ' (' + ihTotal.toLocaleString() + ' Inventory Hive)' : '';
+    if (oih) oih.textContent = ihOpen  ? ' (' + ihOpen.toLocaleString()  + ' Inventory Hive)' : '';
+    var totalSub = document.getElementById('s-total-sub');
+    if (totalSub) totalSub.textContent = '';
     document.getElementById('s-open-sub').textContent  = total ? ((openT / total * 100).toFixed(1) + '% of total') : '';
     // Overdue badge — open tickets older than 14 days
     var overdue = filteredData.filter(function(t){ return t.isOpen && daysOpen(t) > 14; }).length;
