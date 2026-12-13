@@ -1473,8 +1473,10 @@ function getFilters() {
 function applyFilters() {
     var f = getFilters();
     var MONTH_SHORT = {1:'Jan',2:'Feb',3:'Mar',4:'Apr',5:'May',6:'Jun',7:'Jul',8:'Aug',9:'Sep',10:'Oct',11:'Nov',12:'Dec'};
+    var _minYear = _effectiveMinYear(f); // global 2026+ cutoff unless user selected an older year
     filteredData = RAW.filter(function(t) {
         if (t.ry === 0) return false;
+        if (t.ry < _minYear) return false; // honour the dashboard-wide min-year cutoff
         if (quickRange !== null) {
             var rdDate = t.rd ? new Date(t.rd) : null;
             if (!rdDate) return false;
